@@ -1,5 +1,8 @@
 <?xml version = "1.0" encoding = "UTF-8"?>
 <changelog project="Work Fmt">
+    <version ver="1.0.8.7">
+        <fix>Исправлен разбор строки подключения (CONNSTRING): имена DSN, содержащие дефисы и другие символы кроме букв и цифр (например, dbpo-db-9701), теперь корректно распознаются;</fix>
+    </version>
     <version ver="1.0.8.6">
         <add>Команда &quot;Создать по коду create table&quot; научилась распознавать синтаксис PostgreSQL: типы полей (serial, varchar/text, numeric, timestamp, bytea и др.) маппятся на типы FMT по карте типов, поддерживаются create temp/unlogged table, inline-ограничения (primary key, unique, check, references) и индексы с using/concurrently/only;</add>
         <add>В диалоге команды &quot;Создать по коду create table&quot; добавлен выбор диалекта входного запроса (автоопределение, Oracle, PostgreSQL);</add>

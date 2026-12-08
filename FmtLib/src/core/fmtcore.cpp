@@ -1588,7 +1588,7 @@ QString GetVersionNumberString()
 
 QString ConstrType1RegExp()
 {
-    return "(CONNSTRING\\s*\\=\\s*)*dsn\\s*\\=\\s*(\\w+)\\s*\\;\\s*user id\\s*\\=\\s*(\\w+)\\s*\\;\\s*password\\s*\\=\\s*(\\w+)";
+    return "(CONNSTRING\\s*\\=\\s*)*dsn\\s*\\=\\s*([^\\s;]+)\\s*\\;\\s*user id\\s*\\=\\s*([^\\s;]+)\\s*\\;\\s*password\\s*\\=\\s*([^\\s;]+)";
 }
 
 bool ParseConnectionString(const QString &connString, QString &user, QString &pass, QString &service)

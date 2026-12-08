@@ -228,3 +228,5 @@ BuildTrig/build/
 BuildTrig/debug/
 
 build/
+
+BuildTrig/release/
