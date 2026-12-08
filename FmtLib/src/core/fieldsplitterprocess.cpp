@@ -32,7 +32,7 @@ FieldSplitterProcess::FieldSplitterProcess(QObject *parent)
     , m_processReady(false)
     , m_readyCheckTimer(new QTimer(this))
     , m_debugMode(false)
-    , m_autoRestart(false)
+    , m_autoRestart(true)
 {
     connect(m_process, &QProcess::readyReadStandardError, [this]()
     {
@@ -72,35 +72,47 @@ bool FieldSplitterProcess::start(const QString &executablePath)
     if (exePath.isEmpty())
         exePath = toolFullFileNameFromDir("CapitalizeField.exe");
 
+    if (!QFileInfo::exists(exePath))
+    {
+        qCWarning(logCore()) << "FieldSplitter executable not found:" << exePath;
+        return false;
+    }
+
+    // Не чаще одной попытки запуска в 2 секунды (защита от циклов перезапуска)
+    if (m_lastStartAttempt.isValid() && m_lastStartAttempt.elapsed() < 2000)
+        return false;
+    m_lastStartAttempt.start();
+
     QFileInfo fi(exePath);
     m_process->setWorkingDirectory(fi.path());
 
     QStringList arguments;
     arguments << "--json";
 
-    int result = CoreStartProcess(m_process, exePath, arguments, false, false, 0, false);
+    // CoreStartProcess здесь не используем: его логирующие connect'ы
+    // накапливались бы на m_process при каждом перезапуске
+    qCInfo(logCore()) << "Process: " << m_process;
+    qCInfo(logCore()) << "Executable path:" << exePath;
+    qCInfo(logCore()) << "Working directory:" << m_process->workingDirectory();
+    qCInfo(logCore()) << "Arguments" << arguments;
 
-    if (result == 0)
-    {
-        m_processStarted = true;
-        m_processReady = false;
-        m_readyCheckTimer->start();
-        updateStatus(false);
-        emit processStarted();
-        qCInfo(logCore()) << "FieldSplitter process started with PID:" << m_process->processId();
-    }
-    else
-    {
-        m_processStarted = false;
-        qCInfo(logCore()) << "Failed to start FieldSplitter process";
-        updateStatus(false);
-    }
+    m_process->start(exePath, arguments);
+    qCInfo(logCore()) << "Pid: " << m_process->processId();
+
+    m_autoRestart = true;
+    m_processStarted = true;
+    m_processReady = false;
+    m_readyCheckTimer->start();
+    updateStatus(false);
+    emit processStarted();
+    qCInfo(logCore()) << "FieldSplitter process started with PID:" << m_process->processId();
 
     return m_processStarted;
 }
 
 void FieldSplitterProcess::stop()
 {
+    m_autoRestart = false;
     m_readyCheckTimer->stop();
 
     if (m_process && m_process->state() != QProcess::NotRunning)
@@ -178,6 +190,8 @@ void FieldSplitterProcess::checkProcessReady()
         if (!m_processReady)
         {
             m_processReady = true;
+            m_restartAttempts = 0;
+            m_readyCheckTimer->stop(); // готовность установлена, пинговать больше не нужно
             updateStatus(true);
             qCInfo(logCore()) << "FieldSplitter process is ready";
         }
@@ -296,6 +310,19 @@ void FieldSplitterProcess::onProcessError(QProcess::ProcessError error)
     }
 
     emit processError(GetProcessErrorText(error));
+
+    if (m_autoRestart && m_restartAttempts < 10)
+    {
+        ++m_restartAttempts;
+        QTimer::singleShot(2000, this, [this]()
+        {
+            if (!isRunning())
+            {
+                qCInfo(logCore()) << "Auto-restarting process after error...";
+                start();
+            }
+        });
+    }
 }
 
 void FieldSplitterProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
@@ -324,8 +351,9 @@ void FieldSplitterProcess::onProcessFinished(int exitCode, QProcess::ExitStatus 
 
     emit processFinished(exitCode);
 
-    if (m_autoRestart)
+    if (m_autoRestart && m_restartAttempts < 10)
     {
+        ++m_restartAttempts;
         QTimer::singleShot(5000, this, [this]()
         {
             if (!isRunning())

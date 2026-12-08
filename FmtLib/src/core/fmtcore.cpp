@@ -1511,16 +1511,17 @@ int CoreStartProcess(QProcess *exe, const QString &program, const QStringList& a
     qCInfo(logCore()) << "Working directory:" << exe->workingDirectory();
     qCInfo(logCore()) << "Arguments" << arguments;
 
-    QObject::connect(exe, &QProcess::stateChanged, [&exe](QProcess::ProcessState newState)
+    // Внимание: сигналы приходят асинхронно, после выхода из функции,
+    // поэтому захватывать локальные переменные по ссылке нельзя
+    QObject::connect(exe, &QProcess::stateChanged, exe, [exe](QProcess::ProcessState newState)
     {
         qCInfo(logCore()) << QString("Process state changed to: %1 (%2)")
                              .arg(newState).arg(ProcessStateText(newState));
     });
-    QObject::connect(exe, &QProcess::errorOccurred, [&exe,&stat](QProcess::ProcessError error)
+    QObject::connect(exe, &QProcess::errorOccurred, exe, [exe](QProcess::ProcessError error)
     {
         qCInfo(logCore()) << QString("Process error occurred: %1 (%2)")
                              .arg(error).arg(GetProcessErrorText(error));
-        stat = -1;
     });
     exe->start(program, arguments);
     qCInfo(logCore()) << "Pid: " << exe->processId();
@@ -1800,6 +1801,13 @@ QString FmtCapitalizeField(const QString &undecoratedfield, bool force)
     // Быстрый путь: постоянный процесс-сплиттер, запущенный при старте
     // приложения (запрос уходит в stdin, результат читается из stdout)
     FieldSplitterProcess *splitter = fieldSplitterProcessInstance();
+    if (!splitter->isReady())
+    {
+        // Процесс мог не стартовать вместе с приложением или упасть —
+        // пробуем поднять его лениво, чтобы не плодить разовые процессы
+        splitter->start();
+    }
+
     if (splitter->isReady())
     {
         const QStringList res = splitter->splitFields({undecoratedfield});
@@ -1832,9 +1840,13 @@ QStringList FmtCapitalizeField(const QStringList &undecoratedfield, bool force)
     if (!settings()->value("AutoCamelCase", true).toBool() && !force)
         return result;
 
-    // Если постоянный процесс-сплиттер не готов или вернул пустоту,
-    // оставляем исходные имена
-    QStringList splitted = fieldSplitterProcessInstance()->splitFields(undecoratedfield);
+    // Если постоянный процесс-сплиттер не готов, пробуем поднять его лениво;
+    // если и тогда вернул пустоту — оставляем исходные имена
+    FieldSplitterProcess *splitter = fieldSplitterProcessInstance();
+    if (!splitter->isReady())
+        splitter->start();
+
+    QStringList splitted = splitter->splitFields(undecoratedfield);
     if (!splitted.isEmpty())
         result = splitted;
 

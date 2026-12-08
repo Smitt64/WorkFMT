@@ -74,6 +74,8 @@ private:
     QTimer *m_readyCheckTimer;
     bool m_debugMode;
     bool m_autoRestart;
+    QElapsedTimer m_lastStartAttempt;
+    int m_restartAttempts = 0;
 
     QString sendRequest(const QJsonObject &request);
     PendingRequest* createPendingRequest(const QStringList &fields, int requestId);
