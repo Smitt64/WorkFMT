@@ -6,6 +6,7 @@
 #include <QThread>
 #include <QDir>
 #include <QRegularExpression>
+#include <QProcessEnvironment>
 #include "fmtcore.h"
 #include "toolsruntime.h"
 #include <QFileInfo>
@@ -36,9 +37,40 @@ FieldSplitterProcess::FieldSplitterProcess(QObject *parent)
 {
     connect(m_process, &QProcess::readyReadStandardError, [this]()
     {
-        QString data = QString::fromUtf8(m_process->readAllStandardError());
-        if (m_debugMode && !data.isEmpty())
-            qCInfo(logCore()) << "Python stderr:" << data.trimmed();
+        const QString data = QString::fromUtf8(m_process->readAllStandardError());
+        if (data.isEmpty())
+            return;
+
+        const QStringList lines = data.split('\n', Qt::SkipEmptyParts);
+        for (const QString &rawLine : lines)
+        {
+            const QString line = rawLine.trimmed();
+            if (line.isEmpty())
+                continue;
+
+            // Рукопожатие готовности: Python сообщает об инициализации в stderr
+            if (line.contains(PROCESS_INITIALIZED_MSG))
+            {
+                qCInfo(logCore()) << "Python:" << line;
+
+                if (m_processStarted && !m_processReady)
+                {
+                    m_processReady = true;
+                    m_restartAttempts = 0;
+                    m_readyCheckTimer->stop();
+                    updateStatus(true);
+                    qCInfo(logCore()) << "FieldSplitter process is ready";
+                }
+                continue;
+            }
+
+            // stderr логируем всегда: при падении процесса там причина
+            // (ошибка argparse, traceback, ошибка загрузчика PyInstaller)
+            if (isDebugMessage(line))
+                qCInfo(logCore()) << "Python:" << line;
+            else
+                qCWarning(logCore()) << "Python stderr:" << line;
+        }
     });
 
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
@@ -85,6 +117,18 @@ bool FieldSplitterProcess::start(const QString &executablePath)
 
     QFileInfo fi(exePath);
     m_process->setWorkingDirectory(fi.path());
+
+    // Embedded Python внутри PyInstaller чувствителен к внешним
+    // PYTHON*-переменным окружения (PYTHONHOME, PYTHONPATH и т.п.) —
+    // убираем их, чтобы дочерний процесс использовал только своё окружение
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    const QStringList envKeys = env.keys();
+    for (const QString &key : envKeys)
+    {
+        if (key.startsWith("PYTHON", Qt::CaseInsensitive))
+            env.remove(key);
+    }
+    m_process->setProcessEnvironment(env);
 
     QStringList arguments;
     arguments << "--json";
